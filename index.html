@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Core Chat Room</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<style>
+body {
+    background: #020617;
+    color: white;
+    font-family: sans-serif;
+}
+
+::-webkit-scrollbar {
+    display: none;
+}
+</style>
+</head>
+
+<body class="h-screen flex flex-col p-2 overflow-hidden">
+
+<div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+
+    <h1 class="text-center text-emerald-400 font-black tracking-widest text-lg">
+        AMAN PRIVATE CHAT
+    </h1>
+
+    <div class="grid grid-cols-1 gap-2 mt-4">
+
+        <input
+            id="name"
+            placeholder="Your Name"
+            class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-sm outline-none"
+        >
+
+        <div class="flex gap-2">
+            <input
+                id="room"
+                placeholder="Room ID"
+                class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-sm outline-none"
+            >
+
+            <button
+                onclick="generateRoomId()"
+                class="bg-emerald-500 text-black px-4 rounded-xl font-bold"
+            >
+                Create
+            </button>
+        </div>
+    </div>
+
+    <select
+        id="expiry"
+        class="w-full mt-3 bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-sm outline-none"
+    >
+        <option value="0">Permanent Messages</option>
+        <option value="300000">Delete After 5 Minutes</option>
+        <option value="600000">Delete After 10 Minutes</option>
+        <option value="900000">Delete After 15 Minutes</option>
+        <option value="3600000">Delete After 1 Hour</option>
+    </select>
+
+    <button
+        onclick="joinRoom()"
+        class="w-full mt-3 bg-emerald-500 text-black font-bold py-3 rounded-xl"
+    >
+        Join Chat
+    </button>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-2xl mt-2 p-3">
+
+    <div class="text-xs text-slate-400 mb-2">
+        Online Users
+    </div>
+
+    <div id="users" class="flex flex-wrap gap-2 text-xs">
+    </div>
+</div>
+
+<div id="chat-box" class="flex-1 overflow-y-auto my-2 space-y-2 pb-2">
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-2xl p-2 flex gap-2 sticky bottom-1">
+
+    <input
+        id="message"
+        placeholder="Type message"
+        class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-3 text-sm outline-none"
+    >
+
+    <button
+        onclick="sendMessage()"
+        class="bg-emerald-500 text-black font-bold px-5 rounded-xl"
+    >
+        Send
+    </button>
+</div>
+
+<script>
+
+const firebaseConfig = {
+    apiKey: "AIzaSyDjwR6uPPL4qxJhFVwb2rPcbfz0rIoZuAg",
+    authDomain: "chat-58fef.firebaseapp.com",
+    databaseURL: "https://chat-58fef-default-rtdb.asia-southeast1.firebasedatabase.app/",
+    projectId: "chat-58fef",
+    storageBucket: "chat-58fef.firebasestorage.app",
+    messagingSenderId: "40301981187",
+    appId: "1:40301981187:web:8a0efad79a57321c7be836"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const db = firebase.database();
+
+let currentRoom = '';
+let currentName = '';
+let currentExpiry = 0;
+
+const chatBox = document.getElementById('chat-box');
+const usersBox = document.getElementById('users');
+
+function generateRoomId() {
+
+    const id = Math.random()
+        .toString(36)
+        .substring(2, 7);
+
+    document.getElementById('room').value = id;
+
+    navigator.clipboard.writeText(id);
+
+    alert('5-Letter Room ID Copied');
+}
+
+
+
+
+function joinRoom() {
+
+    currentName = document.getElementById('name').value.trim();
+    currentRoom = document.getElementById('room').value.trim();
+
+    if (!currentName || !currentRoom) {
+        alert('Enter Name & Room');
+        return;
+    }
+
+    currentExpiry = Number(document.getElementById('expiry').value);
+
+    db.ref('rooms/' + currentRoom + '/settings').set({
+        expiry: currentExpiry
+    });
+
+    db.ref('rooms/' + currentRoom + '/users/' + currentName).set(true);
+
+    db.ref('rooms/' + currentRoom + '/users/' + currentName).onDisconnect().remove();
+
+    db.ref('rooms/' + currentRoom + '/users').on('value', (snapshot) => {
+
+        usersBox.innerHTML = '';
+
+        const users = snapshot.val() || {};
+
+        const names = Object.keys(users).slice(0, 5);
+
+        names.forEach((name) => {
+
+            const div = document.createElement('div');
+
+            div.className = 'bg-slate-800 px-3 py-1 rounded-full';
+
+            div.textContent = name;
+
+            usersBox.appendChild(div);
+        });
+    });
+
+    db.ref('rooms/' + currentRoom + '/messages').on('child_added', (snapshot) => {
+
+        const data = snapshot.val();
+
+        addMessage(data.name, data.text, data.name === currentName);
+    });
+
+    alert('Joined Successfully');
+}
+
+function sendMessage() {
+
+    const input = document.getElementById('message');
+
+    const text = input.value.trim();
+
+    if (!text) return;
+
+    if (!currentRoom) {
+        alert('Join Room First');
+        return;
+    }
+
+    db.ref('rooms/' + currentRoom + '/messages').push({
+        name: currentName,
+        text: text,
+        time: Date.now()
+    });
+
+    input.value = '';
+}
+
+function addMessage(name, text, mine) {
+
+    const wrapper = document.createElement('div');
+
+    wrapper.className = mine ? 'text-right' : 'text-left';
+
+    const box = document.createElement('div');
+
+    box.className = mine
+        ? 'bg-emerald-500 text-black inline-block px-4 py-2 rounded-2xl max-w-[85%]'
+        : 'bg-slate-900 inline-block px-4 py-2 rounded-2xl max-w-[85%] border border-slate-800';
+
+    const username = document.createElement('div');
+
+    username.className = 'text-[10px] font-bold mb-1 opacity-70';
+
+    username.textContent = name;
+
+    const message = document.createElement('div');
+
+    message.className = 'text-sm break-words';
+
+    message.textContent = text;
+
+    box.appendChild(username);
+    box.appendChild(message);
+
+    wrapper.appendChild(box);
+
+    chatBox.appendChild(wrapper);
+
+    chatBox.scrollTop = chatBox.scrollHeight;
+}
+
+document.getElementById('message').addEventListener('keypress', (e) => {
+
+    if (e.key === 'Enter') {
+        sendMessage();
+    }
+});
+
+
+
+
+// Auto cleanup using room settings
+setInterval(() => {
+
+    if (!currentRoom) return;
+
+    db.ref('rooms/' + currentRoom + '/settings').once('value', (settingsSnap) => {
+
+        const settings = settingsSnap.val() || {};
+        const expiry = settings.expiry || 0;
+
+        if (expiry === 0) return;
+
+        db.ref('rooms/' + currentRoom + '/messages')
+        .once('value', (snapshot) => {
+
+            snapshot.forEach((child) => {
+
+                const data = child.val();
+
+                if (Date.now() - data.time > expiry) {
+                    child.ref.remove();
+                }
+
+            });
+
+        });
+
+    });
+
+}, 30000);
+
+</script>
+
+</body>
+</html>
